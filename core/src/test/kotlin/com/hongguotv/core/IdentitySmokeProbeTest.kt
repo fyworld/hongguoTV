@@ -3,10 +3,7 @@ package com.hongguotv.core
 
 import java.util.concurrent.TimeUnit
 import okhttp3.CookieJar
-import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import org.junit.Assume
 import org.junit.Test
 
@@ -27,10 +24,8 @@ class IdentitySmokeProbeTest {
             .connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
         try {
             for (round in 1..2) {
-                val body = DeviceRegister.payload(VendorConstants.device)
-                val builder = Request.Builder().url(DeviceRegister.url())
-                DeviceRegister.headers(body, VendorConstants.device).forEach { (k, v) -> builder.header(k, v) }
-                val request = builder.post(body.toRequestBody("application/octet-stream".toMediaType())).build()
+                // 与线上同一条注册请求（含 `Content-Type: ...;tt-data=a`，见 DeviceRegister.request）。
+                val request = DeviceRegister.request(VendorConstants.device)
                 val transport = http.newBuilder().cookieJar(CookieJar.NO_COOKIES).build()
                 runCatching {
                     transport.newCall(request).execute().use { r ->

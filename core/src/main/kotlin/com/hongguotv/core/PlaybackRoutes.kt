@@ -27,10 +27,7 @@ internal class PlaybackRoutes(
     private data class Health(var success: Long = Long.MIN_VALUE, var blockedUntil: Long = 0, var emptyAnswer: Boolean = false)
 
     /** Playback host rotation (upstream PlayRetryPlan): b -> hl -> lf. */
-    private val hosts = listOf(
-        "api5-normal-sinfonlineb.fqnovel.com",
-        "api5-normal-hl.fqnovel.com",
-        "api5-normal-lf.fqnovel.com")
+    private val hosts = HOSTS
 
     /** GET tab on the primary host leads; POST hosts follow (upstream order). */
     private val routes = listOf(Route(true, hosts[0])) +
@@ -88,6 +85,24 @@ internal class PlaybackRoutes(
     }
 
     companion object {
+        /** 播放线路轮换顺序（上游 N3urda PlayRetryPlan.hosts）。 */
+        private val HOSTS = listOf(
+            "api5-normal-sinfonlineb.fqnovel.com",
+            "api5-normal-hl.fqnovel.com",
+            "api5-normal-lf.fqnovel.com")
+
+        /**
+         * 同一条路径的下一条线路（b → hl → lf → b）；未登记的域名返回 null。
+         *
+         * 2026-12-02（上游 N3urda a42f9e7 + 991246a / 0.16.28）：`GET video_tab` 的 v5 形态
+         * 以前只打一个 host，该 host 超时或回空时整条 GET 轴陪着死。上游实测 host b 超时后
+         * 换 hl 立刻出模型，因此单形态内部允许换一次 host。
+         */
+        fun alternate(host: String): String? {
+            val index = HOSTS.indexOf(host)
+            return if (index < 0) null else HOSTS[(index + 1) % HOSTS.size]
+        }
+
         /** Process-wide default: main playback + every prefetch share one picture. */
         val shared = PlaybackRoutes()
 

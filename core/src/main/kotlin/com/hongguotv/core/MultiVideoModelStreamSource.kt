@@ -314,9 +314,7 @@ internal class MultiVideoModelStreamSource(
         return when (shape.signer) {
             PlaybackSigner.V5 -> when (shape.path) {
                 PlaybackPath.GET_VIDEO_TAB -> {
-                    val entry = MobilePlayback.getVideoTab(
-                        id, identity.values, client, MobilePlayback.signer, System.currentTimeMillis(),
-                        host = endpoint.host, segment = segment)
+                    val entry = tabShapeModel(id, identity.values, client, endpoint)
                     entry.optJSONObject("video_model") ?: normalizeModel(entry.get("video_model"))
                 }
                 else -> {
@@ -337,6 +335,61 @@ internal class MultiVideoModelStreamSource(
             }
         }
     }
+
+    /**
+     * GET video_tab 形态：先打配置里的线路，超时/空响应时换下一条线路再试一次。
+     *
+     * 2026-12-02（上游 N3urda `a42f9e7` 超时换路 + `991246a` 空响应换路，0.16.28）：v5 的
+     * GET 形态此前只有一条 host，该 host 一超时，整条 GET 轴就要等下一轮形态轮换。上游实测
+     * host b 超时后换 hl 立刻出模型，因此允许在本形态预算内换一次路；剩余预算不足 500ms
+     * 就放弃，把时间让给后面的形态（我们的矩阵比上游宽，不让单个形态吃满预算）。
+     */
+    private fun tabShapeModel(
+        id: String,
+        device: Map<String, String>,
+        client: OkHttpClient,
+        endpoint: PlaybackEndpoint,
+    ): JSONObject {
+        val started = System.nanoTime()
+        try {
+            return MobilePlayback.getVideoTab(
+                id, device, client, MobilePlayback.signer, System.currentTimeMillis(),
+                host = endpoint.host, segment = endpoint.segment)
+        } catch (first: IOException) {
+            if (Thread.currentThread().isInterrupted) throw first
+            if (!tabRetryable(first)) throw first
+            val host = endpoint.host.substringAfter("://").substringBefore('/')
+            val alternate = PlaybackRoutes.alternate(host) ?: throw first
+            val allotted = client.callTimeoutMillis.toLong()
+            val left = if (allotted <= 0) 0L
+            else allotted - TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
+            if (left < 500L) throw first
+            val retryBudget = left / 2
+            val retry = client.newBuilder()
+                .callTimeout(retryBudget, TimeUnit.MILLISECONDS)
+                .connectTimeout(minOf(retryBudget, 3_000L), TimeUnit.MILLISECONDS)
+                .readTimeout(minOf(retryBudget, 3_000L), TimeUnit.MILLISECONDS)
+                .build()
+            try {
+                return MobilePlayback.getVideoTab(
+                    id, device, retry, MobilePlayback.signer, System.currentTimeMillis(),
+                    host = "https://$alternate", segment = endpoint.segment)
+            } catch (second: IOException) {
+                if (Thread.currentThread().isInterrupted) throw second
+                if (second !== first) second.addSuppressed(first)
+                throw second
+            }
+        }
+    }
+
+    /** 值得换线路重试的临时故障：超时、空响应、连接/DNS 失败与 5xx（上游 PlayRetryPlan.temporary）。 */
+    private fun tabRetryable(problem: IOException): Boolean =
+        problem is EmptyPlaybackResponseException ||
+            problem is java.net.SocketTimeoutException ||
+            problem is java.io.InterruptedIOException ||
+            problem is java.net.SocketException ||
+            problem is java.net.UnknownHostException ||
+            problem.message.orEmpty().startsWith("播放接口 HTTP 5")
 
     /**
      * 旧六头签名 POST（Argus），保留我们的批量预取与路由健康：

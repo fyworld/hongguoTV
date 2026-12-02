@@ -6,10 +6,7 @@ import java.io.IOException
 import java.io.InterruptedIOException
 import java.util.UUID
 import okhttp3.CookieJar
-import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 
 class PlaybackDeviceRegistrationException(cause: Throwable? = null) :
     IOException("播放设备注册失败，请稍后重试", cause)
@@ -20,16 +17,18 @@ class PlaybackDeviceRegistrationException(cause: Throwable? = null) :
 /** Anonymous playback identity. Register once, then keep the same identity across repositories. */
 class PlaybackDeviceSession(
     private val register: (OkHttpClient) -> DeviceRegister.Registered? = { http ->
-        val body = DeviceRegister.payload(VendorConstants.device)
-        val request = Request.Builder().url(DeviceRegister.url())
-        DeviceRegister.headers(body, VendorConstants.device).forEach { (key, value) ->
-            request.header(key, value)
-        }
-        request.post(body.toRequestBody("application/octet-stream".toMediaType()))
+        // 2026-12-02（上游 N3urda 2cb6244）：注册头必须保留 `Content-Type: ...;tt-data=a`，
+        // 由 DeviceRegister.request 把完整串放进 body 的 media type（OkHttp 会用 body 的
+        // media type 覆盖手写头）。以前这里写 application/octet-stream，线上实际丢掉了 tt-data。
+        val request = DeviceRegister.request(VendorConstants.device)
         // Registration has no account cookies. Cancellation belongs to the requesting work scope.
         val transport = http.newBuilder().cookieJar(CookieJar.NO_COOKIES).build()
-        RequestScope.execute(transport.newCall(request.build())) { response ->
-            DeviceRegister.parse(cloudResponse(response), response.headers("Set-Cookie"))
+        RequestScope.execute(transport.newCall(request)) { response ->
+            if (!response.isSuccessful) throw IOException("注册接口 HTTP ${response.code}")
+            val text = try { cloudResponse(response) } catch (empty: EmptyAccountResponseException) {
+                throw EmptyPlaybackResponseException("register-empty ${empty.detail}")
+            }
+            DeviceRegister.parse(text, response.headers("Set-Cookie"))
         }
     }
 ) {
