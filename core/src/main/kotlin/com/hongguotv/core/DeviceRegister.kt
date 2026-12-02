@@ -5,6 +5,9 @@ package com.hongguotv.core
 import java.io.ByteArrayOutputStream
 import java.util.UUID
 import java.util.zip.GZIPOutputStream
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 
 /**
  * 设备注册（`POST /service/2/device_register/`）。
@@ -44,6 +47,15 @@ object DeviceRegister {
     /** 注册接口的域名。`is.snssdk.com` 与 `log5-applog-lf` 等价，抓包里两个都在用。 */
     private const val HOST = "https://log5-applog-lf.fqnovel.com"
     private const val PATH = "/service/2/device_register/"
+    /**
+     * 注册请求的 Content-Type。
+     *
+     * **必须连 `;tt-data=a` 一起写进 body 的 media type**：OkHttp 用
+     * `RequestBody.contentType()` 生成最终请求头，会覆盖 [headers] 里手写的同名头。
+     * 以前 body 只给了 `application/octet-stream`，线上实际发出的头因此丢掉了
+     * `tt-data=a`（上游 N3urda 2cb6244 / 0.16.28，issue #172 抓包证实）。
+     */
+    private const val CONTENT_TYPE = "application/octet-stream;tt-data=a"
     private const val QUERY =
         "?tt_data=a&cronet_version=8d40f833_2026-03-03&ttnet_version=4.2.243.31-douyin&use_store_region_cookie=1"
     /** ttEncrypt 的固定前缀（`libEncryptor.so` 的魔数）。 */
@@ -201,6 +213,22 @@ object DeviceRegister {
         )
 
     fun url() = HOST + PATH + QUERY
+
+    /**
+     * 组装注册请求。
+     *
+     * body 的 media type 直接使用带 `;tt-data=a` 的 [CONTENT_TYPE]，这样 OkHttp 生成的
+     * 最终 `Content-Type` 头与抓包一致；两个调用方（[PlaybackDeviceSession] 与
+     * [CloudAccountClient]）不再各自 `toRequestBody("application/octet-stream")` 把它覆盖掉。
+     */
+    fun request(device: Map<String, String>, now: Long = System.currentTimeMillis()): Request {
+        val body = payload(device, now)
+        return Request.Builder()
+            .url(url())
+            .apply { headers(body, device, now).forEach { (name, value) -> header(name, value) } }
+            .post(body.toRequestBody(CONTENT_TYPE.toMediaType()))
+            .build()
+    }
 
     /**
      * 解析注册响应。
