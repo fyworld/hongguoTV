@@ -44,8 +44,9 @@ class PlaybackShapesTest {
         val endpoint = PlaybackPath.POST_VIDEO_MODEL.resolve()
         assertEquals("/novel/player/video_model/v1/", endpoint.absolutePath)
         assertTrue(endpoint.absolutePath.endsWith("/"))
-        // 上游 d859244（0.1.40）：同一个路径换到 reading.snssdk.com，请求体改成
-        // `video_id` + `biz_param`（device_level=4，上游 N3urda e2f9ef9）——同路径打 fqnovel 网关只回 720P 单档。
+        // 上游 d859244（0.1.40）：同一个路径换到 reading.snssdk.com —— 同路径打 fqnovel 网关只回 720P 单档。
+        // 上游 N3urda dbfd925（0.16.29，issue #179）：上游自己换成了扁平体（flat），但本机
+        // 12-03 A/B 反证：flat 只回 1 档、single 回 5 档，因此我们保留 `single`（5 档）。
         assertEquals("reading.snssdk.com", endpoint.host.substringAfter("//"))
         assertEquals("single", endpoint.body)
         assertEquals(4, endpoint.deviceLevel)

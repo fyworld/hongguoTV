@@ -82,6 +82,25 @@ class SignerV5Test {
         assertTrue("v5 信封只有 ${payload.size}B，设备字段可能被删回 14 个", payload.size >= 400)
     }
 
+    @Test fun field21StaysOnTheCurrentProtocolWireValue() {
+        // 上游 N3urda b993185（0.16.30，issue #179）：7.4.7.32 的 wire field 21 是 369
+        //（zigzag 738）。SDK 直调仍发 312，但平台按 200+0B 拒。312 / 377 都是历史值。
+        assertEquals(369, PlaybackConfig.defaults().medusaField21)
+        // 该字段必须真的进签名：换值密文必变，否则「改常量」是空操作。
+        val signer = Signer({ 1800000000000 }, random = { 0.5 },
+            processNonce = "AAAAAAAAAAAAAAAAAAAAAAAA", mobileV5 = true)
+        val values = mapOf(
+            "device_id" to "123", "iid" to "456", "version_name" to "7.4.7.32",
+            "channel" to "update_64", "os_version" to "16", "device_type" to "25053RT47C",
+            "device_brand" to "Redmi")
+        val body = byteArrayOf(1, 2, 3)
+        val current = signer.signPlaybackV5(
+            "https://example.test/model", values, body, 1800000000000, field21 = 369)
+        val legacy = signer.signPlaybackV5(
+            "https://example.test/model", values, body, 1800000000000, field21 = 312)
+        assertNotEquals(current.headers["x-medusa"], legacy.headers["x-medusa"])
+    }
+
     @Test fun legacySigningIsUnaffectedByTheV5Mode() {
         // 旧链路（目录/账号/旧播放）必须保持原样：branch 仍是 low%3，v5 常量不参与。
         val signer = Signer(mobileV5 = false)

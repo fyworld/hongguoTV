@@ -39,6 +39,11 @@ import org.json.JSONObject
  *    `reading.snssdk.com`（与 preload 同域），请求体改成 `video_id` + `biz_param`
  *    （`device_level=2`，不再用扁平字段）。实测这是唯一能取到 1080P 多档的形态；
  *    preload 仍在，但只回 720P 单档 —— 路径没变、**请求体和域名变了**。
+ *  - **2026-12-03（上游 N3urda dbfd925 / b993185，issue #179）**：官方 7.4.7.32 换掉画像
+ *    版本号（74732）、`V5Constants.field21`（312→369）与 medusa flags（全零）。
+ *    本机 A/B 证实**真正过期的是 field21**：74532/312 或 74732/312 都 200+0B，
+ *    74532/369 与 74732/369 都正常 —— 即 1.0.60 当日已播不了，本版是恢复。
+ *    上游同时把请求体换成扁平单集体，但本机 flat 只回 1 档、`single` 回 5 档，故保留 `single`。
  *
  * 与旧通道的差异（都必须保留，少一处就回到 0 字节）：
  *  - 请求体 gzip 压缩，签名绑定的是**压缩后**的字节，x-ss-stub 也是压缩后 MD5；
@@ -105,8 +110,9 @@ internal object MobilePlayback {
      * [drScene] 非空时写入请求体 `dr_scene`（preload 变体需要；平铺 v1 带上会掉空体）。
      * [deviceLevel] 官方现行端点（preload / video_model）用 4（TV 可解的 HEVC 档位，上游 N3urda e2f9ef9），
      * 其余用 1（旧协议侧协商兼容档位）。
-     * [body] 请求体形态：`map`（旧 `multi_video_model` 系列）、`flat`（11-24 那版扁平字段）
-     * 或 `single`（11-25 官方现行：`video_id` + `biz_param`，见 [videoModelPayload]）。
+     * [body] 请求体形态：`map`（旧 `multi_video_model` 系列）、`flat`（官方 7.4.7.32
+     * 单集扁平体：`video_id` + `device_level` + `source=4`，见 [model]）或 `single`
+     * （11-25 那版 `video_id` + `biz_param`，平台 12-03 起回 200+0B）。
      *
      * 本函数只打一次：空响应/业务码/网络错误直接抛，路径轮换交给上层形态矩阵。
      */
@@ -133,8 +139,10 @@ internal object MobilePlayback {
                 .put("video_id", id)
                 .put("biz_param", bizParam(deviceLevel))
         } else if (body == "flat") {
-            // 11-24 那版 `video_model/v1`：扁平 snake_case 字段。
-            // 平台 11-25 已不认这版（只有 720P 单档或空体），保留仅作兜底/诊断。
+            // 上游 N3urda dbfd925 所用的官方单集体：扁平 snake_case + `source=4` + 空
+            // `from_video_id`。本机 12-03 A/B：同画像同 field21 下它也活着，但只回 1 档
+            //（5.9KB），而 `single` 体回 5 档（20.4KB）—— 所以默认仍是 `single`，
+            // 这条保留给「平台再改体」时的热切换。
             JSONObject()
                 .put("video_id", id)
                 .put("video_id_type", 0)
@@ -143,6 +151,8 @@ internal object MobilePlayback {
                 .put("need_mp4_align", false)
                 .put("use_os_player", false)
                 .put("video_platform", 1024)
+                .put("source", 4)
+                .put("from_video_id", "")
         } else {
             JSONObject()
                 .put("biz_param", bizParam(deviceLevel))

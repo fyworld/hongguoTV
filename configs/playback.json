@@ -1,18 +1,18 @@
 {
   "schema": 1,
-  "configVersion": 4,
-  "minAppVersion": 10057,
-  "notes": "基线：官方 7.4.5.32 画像 + field21=312 + device_level=4 能力等级 + 单集 video_model/v1 @ reading.snssdk.com（single 体，1.0.57）",
+  "configVersion": 5,
+  "minAppVersion": 10060,
+  "notes": "基线：官方 7.4.7.32 画像 + field21=369 + medusa flags 全零 + device_level=4 + 单集 video_model/v1 @ reading.snssdk.com（single 体，5 档；flat 体只回 1 档）",
   "medusa": {
-    "field21": 312
+    "field21": 369
   },
   "appQuery": {
     "aid": "8662",
     "app_name": "novelread",
-    "version_code": "74532",
-    "version_name": "7.4.5.32",
-    "update_version_code": "74532",
-    "manifest_version_code": "74532",
+    "version_code": "74732",
+    "version_name": "7.4.7.32",
+    "update_version_code": "74732",
+    "manifest_version_code": "74732",
     "os": "android",
     "ssmix": "a",
     "channel": "update_64",

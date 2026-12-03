@@ -27,7 +27,7 @@ enum class PlaybackPath(
     val body: String = "map",
 ) {
     /**
-     * 官方 7.4.5.32 的单集模型接口（上游 eb960ff → d859244）。
+     * 官方单集模型接口（上游 eb960ff → d859244 → N3urda dbfd925）。
      *
      * 路径**带尾部斜杠**（官方 `RpcOperation("$POST /novel/player/video_model/v1/")`），
      * 与旧端点不同，改配置时别把它去掉。
@@ -38,6 +38,11 @@ enum class PlaybackPath(
      * 2026-11-26（上游 N3urda e2f9ef9 / 0.16.17）：能力等级 `device_level` 2 → 4。
      * 同机同集 A/B：level 2 要多一次 VOD 编码协商、部分样本只给 bytevc2；level 4 直接给
      * 5 档 HEVC。`video_platform` 保持 1024（level 4 + platform 3 对 preload 仍 100001）。
+     *
+     * 2026-12-03（上游 N3urda dbfd925 / 0.16.30，issue #179）：先跟上游换成扁平单集体，
+     * 但本机同日 A/B 反证 —— 同一画像 / 同 field21=369 / flags 全零下：
+     * `flat` 体 5.9KB 只回 1 档，`single` 体 20.4KB 回 5 档。因此**保留 `single`**，
+     * `flat` 只在配置里留作热切换备选。真正过期的是 field21（312 → 369）。
      */
     POST_VIDEO_MODEL(
         "video-model", "novel/player/video_model/v1/",

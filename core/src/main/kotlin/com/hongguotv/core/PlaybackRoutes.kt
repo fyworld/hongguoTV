@@ -103,6 +103,15 @@ internal class PlaybackRoutes(
             return if (index < 0) null else HOSTS[(index + 1) % HOSTS.size]
         }
 
+        /**
+         * 第 [index] 条线路（上游 `PlayRetryPlan.host(n)`）：0=b、1=hl、2=lf。
+         *
+         * 2026-12-03（上游 N3urda b993185 / 0.16.30）：GET 与当前 POST 在**同一条线路**上
+         * 会给出不同结果 —— 三条 GET 都空时，官方客户端最后还会在当前模型端点上打 lf。
+         * 因此轮换逻辑需要按序号取线路，而不是只认「下一条」。
+         */
+        fun hostAt(index: Int): String = HOSTS[((index % HOSTS.size) + HOSTS.size) % HOSTS.size]
+
         /** Process-wide default: main playback + every prefetch share one picture. */
         val shared = PlaybackRoutes()
 
