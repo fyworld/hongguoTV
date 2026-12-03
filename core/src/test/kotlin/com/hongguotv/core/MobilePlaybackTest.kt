@@ -82,11 +82,12 @@ class MobilePlaybackTest {
             // 默认路径是 player 变体（上游 41ba81c：调用方按形态传 segment）。
             assertEquals(MobilePlayback.PLAYER_PATH, request.url.encodedPath)
             assertEquals("123456", request.url.queryParameter("device_id"))
-            // 官方 74532 App 画像（上游 N3urda ef328f3）：这几个字段一旦退回旧值
-            // （vivo_8662_64 / PGT-AN10 / os 12）就会 200+0B，与签名无关。
-            assertEquals("7.4.5.32", request.url.queryParameter("version_name"))
-            assertEquals("74532", request.url.queryParameter("version_code"))
-            assertEquals("74532", request.url.queryParameter("manifest_version_code"))
+            // 官方 App 画像（上游 N3urda ef328f3 → b993185 / 7.4.7.32）：这几个字段一旦
+            // 退回旧值（vivo_8662_64 / PGT-AN10 / os 12 / 74532）就会 200+0B，与签名无关。
+            val profile = PlaybackConfig.defaults().appQuery
+            assertEquals(profile["version_name"], request.url.queryParameter("version_name"))
+            assertEquals(profile["version_code"], request.url.queryParameter("version_code"))
+            assertEquals(profile["manifest_version_code"], request.url.queryParameter("manifest_version_code"))
             assertEquals("update_64", request.url.queryParameter("channel"))
             assertEquals("25053RT47C", request.url.queryParameter("device_type"))
             assertEquals("Redmi", request.url.queryParameter("device_brand"))
@@ -114,9 +115,9 @@ class MobilePlaybackTest {
     }
 
     @Test fun officialVideoModelEndpointUsesFlatBodyAndTrailingSlash() {
-        // 上游 eb960ff：官方 7.4.5.32 起改打 /novel/player/video_model/v1/（带尾斜杠）；
-        // 实测它的请求体是**扁平 snake_case**（旧 map 体会被回 code=100001 video_id invalid），
-        // 响应则是 `data.video_model` 直接给完整模型（字符串）。
+        // 上游 eb960ff：官方改打 /novel/player/video_model/v1/（带尾斜杠）；
+        // 上游 N3urda dbfd925（0.16.29，issue #179）：7.4.7.32 的体是扁平 snake_case，
+        // 且必须带 `source=4` 与空 `from_video_id` —— 缺这两个字段回 200+0B。
         var path: String? = null
         val http = http(model(false, false)) { request ->
             path = request.url.encodedPath
@@ -127,6 +128,8 @@ class MobilePlaybackTest {
             assertEquals(1, payload.getInt("device_level"))
             assertTrue(payload.getBoolean("need_all_video_definition"))
             assertEquals(1024, payload.getInt("video_platform"))
+            assertEquals(4, payload.getInt("source"))
+            assertEquals("", payload.getString("from_video_id"))
             // 旧的两段式字段必须不存在，否则服务端判 invalid param。
             assertFalse(payload.has("biz_param"))
             assertFalse(payload.has("mixed_video_id_map"))
@@ -205,9 +208,10 @@ class MobilePlaybackTest {
             assertEquals("GET", request.method)
             assertEquals("/${MobilePlayback.GET_TAB_SEGMENT}", request.url.encodedPath)
             assertEquals(MobilePlayback.GET_TAB_BASE.substringAfter("//"), request.url.host)
-            // 与 POST 形态共用 74532 官方画像（上游 ff4d1d2 / ef328f3）。
-            assertEquals("74532", request.url.queryParameter("version_code"))
-            assertEquals("7.4.5.32", request.url.queryParameter("version_name"))
+            // 与 POST 形态共用官方画像（上游 ff4d1d2 / ef328f3 → b993185 / 7.4.7.32）。
+            val profile = PlaybackConfig.defaults().appQuery
+            assertEquals(profile["version_code"], request.url.queryParameter("version_code"))
+            assertEquals(profile["version_name"], request.url.queryParameter("version_name"))
             assertEquals("update_64", request.url.queryParameter("channel"))
             assertEquals("25053RT47C", request.url.queryParameter("device_type"))
             assertEquals("123", request.url.queryParameter("video_id"))

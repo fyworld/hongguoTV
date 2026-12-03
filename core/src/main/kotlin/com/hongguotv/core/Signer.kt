@@ -300,12 +300,16 @@ internal class Signer(
      * 2026-11-26（上游 N3urda 69f219e / 0.16.15）：官方 v04.10.03 客户端在 `env.device`
      * 里带 **38 个字段**，我们此前只内联 14 个 —— 缺字段不会报错，只会让 v5 接口回
      * HTTP 200 + 0 字节。补齐注册默认值、进程元数据、brand/type 回声、f5/f16 设备令牌，
-     * `env` 补 launch / pid / `{ts,-2,200}` 子消息与计数器块，flags 改 4480000000000000。
+     * `env` 补 launch / pid / `{ts,-2,200}` 子消息与计数器块。
+     * 2026-12-03（上游 N3urda b993185）：flags 由 `4480000000000000` 改为**全零**。
      */
     private fun medusaV5(url: String, body: ByteArray?, ts: Int, who: Map<String, String>, field21: Int): String {
         val query = sm3(url.substringAfter('?').toByteArray(Charsets.UTF_8))
         val f13 = hashF13V5(query, body?.let { digest("MD5", it) } ?: ByteArray(16), ts)
-        val flags = hex("4480000000000000")
+        val flags = ByteArray(8)
+        // 2026-12-03（上游 N3urda b993185 / 0.16.30，issue #179）：官方 7.4.7.32 的
+        // medusa 明文与信封外层 flags 都是**全零**。旧的 `4480000000000000` 会让新注册的
+        // 匿名设备拿到 HTTP 200 + 空体。flags 同时用于 message f10 与信封前缀，改一处即两处生效。
         fun v(key: String, fallback: String) = who[key] ?: device[key] ?: fallback
         val version = v("version_name", "7.4.3.32")
         val brand = who["device_brand"]?.takeIf { it.isNotEmpty() }

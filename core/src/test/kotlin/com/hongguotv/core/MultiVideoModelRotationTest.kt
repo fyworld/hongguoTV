@@ -201,6 +201,61 @@ class MultiVideoModelRotationTest {
         assertEquals(1, fallbackRequests.size) // h265 present - no compat request
     }
 
+    @Test
+    fun currentModelOnLfRouteRecoversWhenEveryTabRouteIsEmpty() {
+        // 上游 N3urda b993185（0.16.30，issue #179）：GET 与「当前 POST」在同一条线路上
+        // 给出不同结果。三条 GET（b/hl/lf）全空时，官方客户端最后会在 lf 上打一次模型 POST。
+        // 不补这一步，就会把「今天 GET 轴被关」误判成整轮断播（11-23 同型误判）。
+        val requests = java.util.concurrent.CopyOnWriteArrayList<Request>()
+        val http = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val request = chain.request()
+                requests += request
+                when {
+                    request.url.encodedPath == "/service/2/device_register/" ->
+                        respond(request, """{"device_id":"333","install_id":"444"}""", setCookie = true)
+                    request.method == "POST" && request.isPreferredShapePath() &&
+                        request.url.host == "api5-normal-lf.fqnovel.com" -> respond(request, tabModel())
+                    else -> respond(request, "")
+                }
+            }
+            .callTimeout(5, TimeUnit.SECONDS)
+            .build()
+        val source = source(http, PlaybackDeviceSession())
+
+        val info = source.stream("123", 1080, ContentType.SHORT)
+        assertEquals("https://example.test/video", info.url)
+        // v5 GET（带 x-khronos，且不带旧 Argus 链）按 b → hl → lf 逐条试完，一次不漏。
+        val v5Tabs = requests.filter {
+            it.isTabPath() && it.header("x-khronos") != null && it.header("x-argus") == null
+        }
+        assertEquals(
+            listOf(
+                "api5-normal-sinfonlineb.fqnovel.com",
+                "api5-normal-hl.fqnovel.com",
+                "api5-normal-lf.fqnovel.com"),
+            v5Tabs.map { it.url.host })
+        // 收尾那一次必须是 lf 上的模型 POST（不是又一条 GET）。
+        val last = requests.last()
+        assertEquals("api5-normal-lf.fqnovel.com", last.url.host)
+        assertEquals("POST", last.method)
+        assertTrue(last.isPreferredShapePath())
+    }
+
+    @Test
+    fun allEmptyRoundReportsTheLfConfirmationInTheDiagnostic() {
+        // 三条 GET + lf 模型都空时，错误串要带上 `alternate-model=lf/empty`，
+        // 与上游 PlaybackDiagnosticException 同义 —— 看截图就能分清「全线路空」与「没试完」。
+        val session = PlaybackDeviceSession { DeviceRegister.Registered("333", "444") }
+        val source = source(blockedHttp(), session)
+        val error = assertThrows(EmptyPlaybackResponseException::class.java) {
+            source.stream("123", 1080, ContentType.SHORT)
+        }
+        assertTrue(
+            error.detail.orEmpty(),
+            error.detail.orEmpty().contains("alternate-model=lf/empty"))
+    }
+
     // ---------- fixtures ----------
 
     private fun respond(request: Request, body: String, setCookie: Boolean = false): Response =

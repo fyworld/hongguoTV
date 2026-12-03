@@ -26,7 +26,7 @@ data class PlaybackConfig(
     val configVersion: Int,
     val minAppVersion: Int,
     val notes: String,
-    /** medusa 明文 wire field 21（官方 7.4.5.32 = 312；旧值 377 已失效）。 */
+    /** medusa 明文 wire field 21（官方 7.4.7.32 = 369；旧值 377 / 312 均已失效）。 */
     val medusaField21: Int,
     /** 请求画像的**静态字段**（不含 iid/cdid/device_id，那三个是设备相关，运行时注入）。 */
     val appQuery: Map<String, String>,
@@ -84,14 +84,14 @@ data class PlaybackConfig(
          */
         fun defaults(): PlaybackConfig = PlaybackConfig(
             schema = SCHEMA,
-            configVersion = 4,
+            configVersion = 5,
             minAppVersion = 0,
-            notes = "builtin baseline (2026-11-26 74532 profile + field21=312 + device_level=4 能力等级 + video_model/v1 @ reading.snssdk.com single body)",
-            medusaField21 = 312,
+            notes = "builtin baseline (2026-12-03 74732 profile + field21=369 + zero medusa flags + device_level=4 + video_model/v1 @ reading.snssdk.com single body)",
+            medusaField21 = 369,
             appQuery = linkedMapOf(
                 "aid" to "8662", "app_name" to "novelread",
-                "version_code" to "74532", "version_name" to "7.4.5.32",
-                "update_version_code" to "74532", "manifest_version_code" to "74532",
+                "version_code" to "74732", "version_name" to "7.4.7.32",
+                "update_version_code" to "74732", "manifest_version_code" to "74732",
                 "os" to "android", "ssmix" to "a", "channel" to "update_64",
                 "device_platform" to "android", "device_type" to "25053RT47C",
                 "device_brand" to "Redmi", "os_version" to "16", "os_api" to "36",
@@ -259,12 +259,12 @@ data class PlaybackEndpoint(
     val drScene: String? = null,
     val deviceLevel: Int = 1,
     /**
-     * 请求体形态（平台换过三次，每次都必须跟着换）：
+     * 请求体形态（平台换过四次，每次都必须跟着换）：
      *  - `map`（默认）：`biz_param` + `mixed_video_id_map.1004[id]`，旧 `multi_video_model` 系列；
-     *  - `flat`：扁平 snake_case（`video_id` / `video_id_type` / `device_level` …），
-     *    11-24 那版官方 `video_model/v1` 只认这种；
-     *  - `single`：`video_id` + `biz_param`（11-25 官方现行，上游 d859244）——
-     *    同路径下只有这种能取到 1080P 多档。
+     *  - `flat`：扁平 snake_case（`video_id` / `video_id_type` / `device_level` /
+     *    `source=4` / `from_video_id` …），官方 7.4.7.32 单集现行体（12-03）；
+     *  - `single`：`video_id` + `biz_param`（11-25~12-02 官方体，平台现已回 200+0B）——
+     *    保留是因为平台在请求体这条轴上反复切，热更新可一秒切回。
      */
     val body: String = "map",
 ) {

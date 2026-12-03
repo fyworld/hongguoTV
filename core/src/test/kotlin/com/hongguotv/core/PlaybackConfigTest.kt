@@ -71,7 +71,7 @@ class PlaybackConfigTest {
     @Test fun builtinBaselineEqualsTheShippedDefaults() {
         val builtin = PlaybackConfigStore.current()
         // 与 configs/playback.json 必须一致：远端与内置同源，只是投递方式不同。
-        assertEquals(312, builtin.medusaField21)
+        assertEquals(PlaybackConfig.defaults().medusaField21, builtin.medusaField21)
         assertEquals("update_64", builtin.appQuery["channel"])
         assertEquals("25053RT47C", builtin.appQuery["device_type"])
         assertEquals(5, builtin.endpoints.size)
@@ -81,7 +81,7 @@ class PlaybackConfigTest {
     @Test fun rejectsHostsOutsideTheWhitelist() {
         val bad = configJson().replace("api5-normal-sinfonlineb.fqnovel.com", "evil.example.com")
         assertFalse(PlaybackConfigStore.install(bad, "test"))
-        assertEquals(312, PlaybackConfigStore.current().medusaField21)
+        assertEquals(PlaybackConfig.defaults().medusaField21, PlaybackConfigStore.current().medusaField21)
         assertEquals("builtin", PlaybackConfigStore.source)
     }
 
@@ -155,11 +155,11 @@ class PlaybackConfigTest {
 
     @Test fun brokenRemoteKeepsTheLastGoodConfig() {
         PlaybackConfigStore.remoteEnabled = true
-        assertTrue(PlaybackConfigStore.install(configJson(version = 4, field21 = 350), "test"))
-        val http = stub { """{"schema":1,"configVersion":5}""" } // 缺字段 → 校验失败
+        assertTrue(PlaybackConfigStore.install(configJson(version = 6, field21 = 350), "test"))
+        val http = stub { """{"schema":1,"configVersion":7}""" } // 缺字段 → 校验失败
         assertFalse(PlaybackConfigStore.refresh(http, force = true))
         assertEquals(350, PlaybackConfigStore.current().medusaField21)
-        assertEquals(4, PlaybackConfigStore.current().configVersion)
+        assertEquals(6, PlaybackConfigStore.current().configVersion)
     }
 
     @Test fun cacheFileRoundTripAndCorruptionFallback() {
@@ -181,7 +181,7 @@ class PlaybackConfigTest {
             PlaybackConfigStore.reset()
             PlaybackConfigStore.bindCache(file)
             assertEquals("builtin", PlaybackConfigStore.source)
-            assertEquals(312, PlaybackConfigStore.current().medusaField21)
+            assertEquals(PlaybackConfig.defaults().medusaField21, PlaybackConfigStore.current().medusaField21)
         } finally {
             file.delete(); dir.delete()
         }
@@ -250,7 +250,7 @@ class PlaybackConfigTest {
         assertEquals("自检必须被调用", 1, called)
         assertEquals("旧配置必须原样保留", PlaybackConfig.defaults().configVersion,
             PlaybackConfigStore.current().configVersion)
-        assertEquals(312, PlaybackConfigStore.current().medusaField21)
+        assertEquals(PlaybackConfig.defaults().medusaField21, PlaybackConfigStore.current().medusaField21)
     }
 
     @Test fun selfCheckPassLetsItThrough() {
@@ -283,7 +283,7 @@ class PlaybackConfigTest {
         runCatching { MobilePlayback.model("1", device, http, MobilePlayback.signer, 1000, config = config) }
         assertEquals(1, captured.size)
         assertTrue("必须用传入配置的画像", captured.first().contains("aid=9999"))
-        assertEquals("全局配置不受影响", 312, PlaybackConfigStore.current().medusaField21)
+        assertEquals("全局配置不受影响", PlaybackConfig.defaults().medusaField21, PlaybackConfigStore.current().medusaField21)
         // signerFor 也用同一份配置的 field21
         val signature = MobilePlayback.signerFor(config)
         org.junit.Assert.assertNotNull(signature)
@@ -301,7 +301,7 @@ class PlaybackConfigTest {
         PlaybackConfigStore.verifier = { false }
         val http = stub { configJson(version = 24, field21 = 402) }
         assertFalse(PlaybackConfigStore.refresh(http, force = true))
-        assertEquals("自检失败 → 保持内置基线", 312, PlaybackConfigStore.current().medusaField21)
+        assertEquals("自检失败 → 保持内置基线", PlaybackConfig.defaults().medusaField21, PlaybackConfigStore.current().medusaField21)
         assertEquals("builtin", PlaybackConfigStore.source)
     }
 

@@ -116,8 +116,9 @@ class ContentRepositoryTest {
         // v5 形态的标记：只带 x-khronos/x-ss-stub，不带旧 Argus 链。
         assertNotNull(requests.single().header("x-khronos"))
         assertNull(requests.single().header("x-argus"))
-        assertEquals("74532",requests.single().url.queryParameter("version_code"))
-        assertEquals("7.4.5.32",requests.single().url.queryParameter("version_name"))
+        val profile = PlaybackConfig.defaults().appQuery
+        assertEquals(profile["version_code"],requests.single().url.queryParameter("version_code"))
+        assertEquals(profile["version_name"],requests.single().url.queryParameter("version_name"))
     }
 
     @Test fun videoTabFailureFallsBackThroughTheShapeMatrix() {

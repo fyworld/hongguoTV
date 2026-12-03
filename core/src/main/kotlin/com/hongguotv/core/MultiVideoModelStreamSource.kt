@@ -253,6 +253,44 @@ internal class MultiVideoModelStreamSource(
                 last = IOException("播放信息格式异常", error)
             }
         }
+        // 2026-12-03（上游 N3urda b993185 / 0.16.30，issue #179）：GET 与「当前 POST」在
+        // **同一条线路**上会给出不同结果。三条 GET（b/hl/lf）都空时，官方客户端最后还会在
+        // 当前模型端点上打一次 lf —— 不补这一步，就会把「今天 GET 轴关了、模型轴还活着」
+        // 误判成整轮断播，白等一天（11-23 同型误判）。
+        var lfTried = false
+        var lfEmpty = false
+        if (!speculative && last is EmptyPlaybackResponseException) {
+            val left = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime())
+            if (left >= 700L) {
+                lfTried = true
+                val endpoint = PlaybackPath.POST_VIDEO_MODEL.resolve()
+                val budget = minOf(left, 3_000L)
+                val hop = http.newBuilder()
+                    .callTimeout(budget, TimeUnit.MILLISECONDS)
+                    .connectTimeout(minOf(budget, 3_000L), TimeUnit.MILLISECONDS)
+                    .readTimeout(minOf(budget, 3_000L), TimeUnit.MILLISECONDS)
+                    .build()
+                try {
+                    val entry = MobilePlayback.model(
+                        id, session.profile(hop).values, hop, MobilePlayback.signer,
+                        System.currentTimeMillis(), segment = endpoint.segment,
+                        host = "https://" + PlaybackRoutes.hostAt(2), drScene = endpoint.drScene,
+                        deviceLevel = endpoint.deviceLevel, body = endpoint.body)
+                    val resolved = fromModel(entry.getJSONObject("video_model"))
+                    if (ladderTiers(resolved.model, resolved.seed).isEmpty())
+                        throw IOException("播放信息没有电视可播放的清晰度")
+                    PlaybackShapeMemory.success(
+                        PlaybackShape(PlaybackPath.POST_VIDEO_MODEL, PlaybackSigner.V5))
+                    resetIdentityHealing()
+                    return resolved
+                } catch (error: IOException) {
+                    if (Thread.currentThread().isInterrupted) throw error
+                    lfEmpty = error is EmptyPlaybackResponseException
+                } catch (error: RuntimeException) {
+                    // 响应结构异常：保持「全空」定性，但记下 lf 已经试过。
+                }
+            }
+        }
         // MID-CALL fast rotation (upstream 0.1.26 refreshIdentity): when the shared
         // route map is EXHAUSTED (every route answered empty and is cooling = the
         // identity's per-host quota is spent - typically: the speculative prefetch
@@ -284,8 +322,10 @@ internal class MultiVideoModelStreamSource(
             // 2026-11-24 热更新自愈：整轮形态都空，说明平台可能又换了画像/路径/常量。
             // 后台拉一次远端配置（不阻塞本次失败返回），下一次起播就用上新配置。
             PlaybackConfigStore.healAfterEmptyAsync(http)
-            throw if (noteEmptyRound()) EmptyPlaybackResponseException(trace.summary() + " rotated=1")
-            else EmptyPlaybackResponseException(trace.summary())
+            val detail = trace.summary() +
+                (if (!lfTried) "" else if (lfEmpty) " alternate-model=lf/empty" else " alternate-model=lf/failed")
+            throw if (noteEmptyRound()) EmptyPlaybackResponseException("$detail rotated=1")
+            else EmptyPlaybackResponseException(detail)
         }
         throw failure
     }
@@ -337,12 +377,14 @@ internal class MultiVideoModelStreamSource(
     }
 
     /**
-     * GET video_tab 形态：先打配置里的线路，超时/空响应时换下一条线路再试一次。
+     * GET video_tab 形态：按 b → hl → lf 逐条线路试，单形态预算内最多换两次。
      *
      * 2026-12-02（上游 N3urda `a42f9e7` 超时换路 + `991246a` 空响应换路，0.16.28）：v5 的
      * GET 形态此前只有一条 host，该 host 一超时，整条 GET 轴就要等下一轮形态轮换。上游实测
-     * host b 超时后换 hl 立刻出模型，因此允许在本形态预算内换一次路；剩余预算不足 500ms
-     * 就放弃，把时间让给后面的形态（我们的矩阵比上游宽，不让单个形态吃满预算）。
+     * host b 超时后换 hl 立刻出模型，因此允许在本形态预算内换路；
+     * 2026-12-03（上游 `b993185` / 0.16.30）：轮到第三条 lf —— 官方客户端的正常顺序就是
+     * b → hl → lf 三条都问一遍。剩余预算不足 500ms 就放弃，把时间让给后面的形态
+     * （我们的矩阵比上游宽，不让单个形态吃满预算）。
      */
     private fun tabShapeModel(
         id: String,
@@ -351,35 +393,33 @@ internal class MultiVideoModelStreamSource(
         endpoint: PlaybackEndpoint,
     ): JSONObject {
         val started = System.nanoTime()
-        try {
-            return MobilePlayback.getVideoTab(
-                id, device, client, MobilePlayback.signer, System.currentTimeMillis(),
-                host = endpoint.host, segment = endpoint.segment)
-        } catch (first: IOException) {
-            if (Thread.currentThread().isInterrupted) throw first
-            if (!tabRetryable(first)) throw first
-            val host = endpoint.host.substringAfter("://").substringBefore('/')
-            val alternate = PlaybackRoutes.alternate(host) ?: throw first
-            val allotted = client.callTimeoutMillis.toLong()
-            val left = if (allotted <= 0) 0L
+        val allotted = client.callTimeoutMillis.toLong()
+        var host = endpoint.host.substringAfter("://").substringBefore('/')
+        var last: IOException? = null
+        for (attempt in 0..2) {
+            val remaining = if (allotted <= 0) Long.MAX_VALUE
             else allotted - TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
-            if (left < 500L) throw first
-            val retryBudget = left / 2
-            val retry = client.newBuilder()
-                .callTimeout(retryBudget, TimeUnit.MILLISECONDS)
-                .connectTimeout(minOf(retryBudget, 3_000L), TimeUnit.MILLISECONDS)
-                .readTimeout(minOf(retryBudget, 3_000L), TimeUnit.MILLISECONDS)
+            if (attempt > 0 && remaining < 500L) break
+            val hopsLeft = 3 - attempt
+            val budget = if (allotted <= 0) 0L else (remaining / hopsLeft).coerceAtLeast(400L)
+            val hop = if (attempt == 0) client else client.newBuilder()
+                .callTimeout(budget, TimeUnit.MILLISECONDS)
+                .connectTimeout(minOf(budget, 3_000L), TimeUnit.MILLISECONDS)
+                .readTimeout(minOf(budget, 3_000L), TimeUnit.MILLISECONDS)
                 .build()
             try {
                 return MobilePlayback.getVideoTab(
-                    id, device, retry, MobilePlayback.signer, System.currentTimeMillis(),
-                    host = "https://$alternate", segment = endpoint.segment)
-            } catch (second: IOException) {
-                if (Thread.currentThread().isInterrupted) throw second
-                if (second !== first) second.addSuppressed(first)
-                throw second
+                    id, device, hop, MobilePlayback.signer, System.currentTimeMillis(),
+                    host = "https://$host", segment = endpoint.segment)
+            } catch (error: IOException) {
+                if (Thread.currentThread().isInterrupted) throw error
+                last?.let { if (it !== error) error.addSuppressed(it) }
+                last = error
+                if (!tabRetryable(error)) throw error
+                host = PlaybackRoutes.alternate(host) ?: throw error
             }
         }
+        throw last ?: IOException("播放接口暂不可用")
     }
 
     /** 值得换线路重试的临时故障：超时、空响应、连接/DNS 失败与 5xx（上游 PlayRetryPlan.temporary）。 */
