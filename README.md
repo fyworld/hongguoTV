@@ -1,6 +1,6 @@
-# hongguoTV · Android TV 原生版
+# 短剧 TV · Android TV 原生版
 
-红果短剧的 Android TV 非官方原生客户端。**Kotlin + Android 原生 View + Media3**，最低 Android 7.0 / API 24。安装一个 APK，联网后可直接浏览和播放，无需部署服务器。
+网络短剧的 Android TV 非官方原生客户端。**Kotlin + Android 原生 View + Media3**，最低 Android 7.0 / API 24。安装一个 APK，联网后可直接浏览和播放，无需部署服务器。
 
 - 收藏和历史保存在本机，不上传任何账号数据
 - APK 不含 JNI 库，ARM32 / ARM64 / x86 / x86_64 均可运行；视频解码能力依赖设备

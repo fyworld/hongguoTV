@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package com.hongguotv.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class NextSeasonTest {
+    private fun series(id: String, title: String) = Series(id = id, title = title)
+
+    @Test fun unnumberedCurrentIsTreatedAsSeasonOne() {
+        val next = NextSeason.resolve(
+            series("1", "莞城人生"),
+            listOf(series("2", "莞城人生第二季"), series("3", "莞城人生第三季")),
+        )
+        assertEquals("2", next?.id)
+    }
+
+    @Test fun numberedCurrentAdvancesExactlyOneSeason() {
+        val next = NextSeason.resolve(
+            series("2", "莞城人生第二季"),
+            listOf(series("1", "莞城人生"), series("3", "莞城人生第三季"), series("4", "莞城人生第四季")),
+        )
+        assertEquals("3", next?.id)
+    }
+
+    @Test fun lastSeasonHasNoNext() {
+        assertNull(
+            NextSeason.resolve(
+                series("3", "莞城人生第三季"),
+                listOf(series("1", "莞城人生"), series("2", "莞城人生第二季")),
+            )
+        )
+    }
+
+    @Test fun supportsSeasonWithSubtitle() {
+        val next = NextSeason.resolve(
+            series("10", "魏家逆子成首辅第三季：翰林篇"),
+            listOf(series("11", "魏家逆子成首辅第四季：兵势篇"), series("12", "魏家逆子成首辅第二季：xx")),
+        )
+        assertEquals("11", next?.id)
+    }
+
+    @Test fun volumeChaptersAreNotOrderedBySeasonNumber() {
+        // 篇名分卷都没有季号，顺序只能靠搜索返回顺序，无法可靠判断下一部 → 不跳
+        assertNull(
+            NextSeason.resolve(
+                series("20", "魏家逆子成首辅分宗篇"),
+                listOf(series("21", "魏家逆子成首辅折桂篇"), series("22", "魏家逆子成首辅第三季：翰林篇")),
+            )
+        )
+    }
+
+    @Test fun ambiguousCandidatesAreRejected() {
+        assertNull(
+            NextSeason.resolve(
+                series("1", "莞城人生"),
+                listOf(series("2", "莞城人生第二季"), series("3", "莞城人生第二季")),
+            )
+        )
+    }
+
+    @Test fun unrelatedOrInvalidCandidatesAreIgnored() {
+        val next = NextSeason.resolve(
+            series("1", "莞城人生"),
+            listOf(series("2", "莞城往事第二季"), series("abc", "莞城人生第二季")),
+        )
+        assertNull(next)
+    }
+}
