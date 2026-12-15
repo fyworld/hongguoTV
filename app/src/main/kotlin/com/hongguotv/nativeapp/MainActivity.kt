@@ -1763,7 +1763,7 @@ class MainActivity: Activity() {
             }
         })
     }
-    private fun openDetail(series: Series,resume: Boolean=false,autoplay: Boolean=true) {
+    private fun openDetail(series: Series,resume: Boolean=false,autoplay: Boolean=true,fromStart: Boolean=false) {
         // Reservation placeholders (unpublished series, reservation:xxx ids) cannot be
         // resolved by the detail API — show the reservation info instead of a dead
         // "正在加载剧集…" page.
@@ -1778,11 +1778,12 @@ class MainActivity: Activity() {
         work({ repository.detail(series.id,tabContentType()) }, { result ->
             detail=result; library.observeFavorite(series.id,result.episodes.size,System.currentTimeMillis(),acknowledge=true)
             val progress=library.progress(series.id)
-            val target=ResumePlayback.target(result.episodes,progress?.episodeId,progress?.position ?: 0,progress?.completed==true)
+            // fromStart：自动连播下一季从第 1 集开始，不沿用上一轮的续播进度
+            val target=if(fromStart) ResumePlayback.target(result.episodes,null,0,false) else ResumePlayback.target(result.episodes,progress?.episodeId,progress?.position ?: 0,progress?.completed==true)
             episodeIndex=target.index; group=episodeIndex/20
             if(resume) playEpisode(target.index,target.position,autoplay=detailAutoplay) else showDetail(false)
             fetchRelatedSeries(result.series)
-        }, { problem -> error(body,problem) { openDetail(series,resume,detailAutoplay) } })
+        }, { problem -> error(body,problem) { openDetail(series,resume,detailAutoplay,fromStart) } })
     }
     private fun showDetail(focusEpisode: Boolean) {
         invalidatePage(); releaseCatalogViews(); screen="detail"; val data=detail ?: return showCatalog()
@@ -2088,7 +2089,7 @@ class MainActivity: Activity() {
         val cached=relatedSeasons
         fun proceed(seasons: List<Series>) {
             val next=com.hongguotv.core.NextSeason.resolve(series,seasons)
-            if(next!=null) openDetail(next,resume=true,autoplay=true) else finishSeason()
+            if(next!=null) openDetail(next,resume=true,autoplay=true,fromStart=true) else finishSeason()
         }
         if(cached!=null) { proceed(cached); return }
         // 相关剧集还在异步加载（或失败了）：自己再拉一次，不阻塞播放结束状态。
