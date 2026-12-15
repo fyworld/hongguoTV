@@ -315,6 +315,29 @@ class ContentRepositoryTest {
         assertEquals(listOf("111","222"),result.episodes)
     }
 
+    @Test fun detailRetriesTransientEmptyShellPage() {
+        var calls=0
+        val valid="""<script>_ROUTER_DATA={"loaderData":{"detail_page":{"seriesDetail":{"series_id":"123","series_name":"测试剧集","episode_cnt":2,"vid_list":["111","222"]}}}};</script>"""
+        val repo=repository { request ->
+            calls++
+            if(request.url.encodedPath=="/detail" && calls==1) "<html><body>请稍候</body></html>" else valid
+        }
+        val result=repo.detail("123")
+        assertEquals(listOf("111","222"),result.episodes)
+        assertEquals("空壳页必须自动重试",2,calls)
+    }
+
+    @Test fun detailFailsAfterRepeatedEmptyShellPages() {
+        var calls=0
+        val repo=repository { request ->
+            calls++
+            "<html><body>请稍候</body></html>"
+        }
+        val error=assertThrows(IOException::class.java) { repo.detail("123") }
+        assertEquals("页面没有内容数据",error.message)
+        assertEquals("最多尝试 3 次",3,calls)
+    }
+
     @Test fun detailRejectsDuplicateEpisodes() {
         // 2026-11-27 起：网页 vid 不完整/重复 → 回退 App 目录接口；这里让目录接口也失败，
         // 因此仍然抛错（但错误语义变成「完整分集暂不可用」）。

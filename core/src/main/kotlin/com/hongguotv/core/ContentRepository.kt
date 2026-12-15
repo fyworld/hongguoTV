@@ -481,7 +481,7 @@ class ContentRepository(val http: OkHttpClient = OkHttpClient.Builder().connectT
 
     fun detail(id: String, type: ContentType = ContentType.SHORT): Detail {
         require(id.matches(Regex("[0-9]{1,30}")))
-        val data = extractRouter(webText("$site/detail?series_id=$id"))
+        val data = detailRouter(id)
         val loader = data.optJSONObject("loaderData") ?: throw IOException("剧集详情暂不可用")
         val page = (loader.keys().asSequence().mapNotNull { loader.optJSONObject(it) }
             .firstOrNull { it.length() > 0 && it.optJSONObject("seriesDetail") != null })
@@ -501,6 +501,26 @@ class ContentRepository(val http: OkHttpClient = OkHttpClient.Builder().connectT
             o.str("episode_right_text").ifEmpty { if(count>0) "全 $count 集" else "" },
             (0 until minOf(tags.length(),5)).joinToString(" · ") { tags.optJSONObject(it)?.str("name") ?: tags.optString(it) })
         return Detail(series, episodes, type)
+    }
+
+    /**
+     * 详情页偶发返回 200 但不含 `_ROUTER_DATA`（空壳页 / 风控页）。`text()` 只对 HTTP 4xx/5xx
+     * 重试，这里补上空壳页重试：自动连播下一季时一下切过去失败会停在错误页，得手动点重试。
+     */
+    private fun detailRouter(id: String): JSONObject {
+        var last: IOException? = null
+        for (attempt in 1..3) {
+            try {
+                return extractRouter(webText("$site/detail?series_id=$id"))
+            } catch (e: IOException) {
+                last = e
+                val msg = e.message.orEmpty()
+                val emptyShell = msg.contains("页面没有内容数据") || msg.contains("页面数据格式错误") || msg.contains("页面数据不完整")
+                if (!emptyShell || attempt == 3) throw e
+                Thread.sleep(400L * attempt)
+            }
+        }
+        throw last ?: IOException("剧集详情暂不可用")
     }
 
     /** 浏览签名器（Argsus 六头）：目录接口不需要登录或播放设备注册，与上游一致。 */
