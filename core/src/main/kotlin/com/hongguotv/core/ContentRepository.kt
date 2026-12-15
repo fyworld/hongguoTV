@@ -461,11 +461,16 @@ class ContentRepository(val http: OkHttpClient = OkHttpClient.Builder().connectT
         if (baseKey.isBlank()) return emptyList()
         fun samePart(other: Series) = other.id != id &&
             other.id.matches(Regex("[0-9]{1,30}")) &&
-            SearchSuggest.searchText(SearchSuggest.seriesBase(other.title)) == baseKey
+            SearchSuggest.sameSeriesBase(title, other.title)
+        // 第 1 季没季号、只带冒号副标题时（皇帝城：不肖子孙气晕朕），基名会退化成整条标题；
+        // 查询先用副标题前的主名，才能召回「皇帝城第二季：…」这样的兄弟。
+        val loose = SearchSuggest.subtitleMain(title)?.let { SearchSuggest.searchText(it) }
         val queries = buildList {
-            add(base)
+            val first = if (loose != null && loose != baseKey) loose else base
+            add(first)
+            if (first != base && SearchSuggest.searchText(base) != SearchSuggest.searchText(first)) add(base)
             val plain = title.trim()
-            if (SearchSuggest.searchText(plain) != baseKey) add(plain)
+            if (SearchSuggest.searchText(plain) != SearchSuggest.searchText(first)) add(plain)
         }
         var merged = emptyList<Series>()
         for (query in queries) {

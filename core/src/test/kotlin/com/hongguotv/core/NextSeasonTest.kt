@@ -24,6 +24,15 @@ class NextSeasonTest {
         assertEquals("3", next?.id)
     }
 
+    @Test fun colonSubtitleFirstSeasonAdvancesToNumberedSecond() {
+        // 「皇帝城：不肖子孙气晕朕」→「皇帝城第二季：不肖子孙气晕朕」
+        val season1 = series("9001", "皇帝城：不肖子孙气晕朕")
+        val season2 = series("9002", "皇帝城第二季：不肖子孙气晕朕")
+        val season3 = series("9003", "皇帝城第三季：不肖子孙气晕朕")
+        assertEquals("9002", NextSeason.resolve(season1, listOf(season2, season3))?.id)
+        assertEquals("9003", NextSeason.resolve(season2, listOf(season1, season3))?.id)
+    }
+
     @Test fun lastSeasonHasNoNext() {
         assertNull(
             NextSeason.resolve(

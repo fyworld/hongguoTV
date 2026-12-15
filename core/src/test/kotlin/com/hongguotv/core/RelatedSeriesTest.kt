@@ -115,6 +115,23 @@ class RelatedSeriesTest {
         assertEquals(listOf(9, 10, 11), related.mapNotNull { SearchSuggest.seasonIndex(it.title) })
     }
 
+    @Test fun colonSubtitleFirstSeasonGroupsWithNumberedSeasonTwo() {
+        // 2026-12-15 线上：第 1 季没季号只带副标题「皇帝城：不肖子孙气晕朕」，
+        // 第 2 季叫「皇帝城第二季：不肖子孙气晕朕」—— 两边基名不一致，相关剧集为空。
+        val repo = repository(listOf(
+            "9001" to "皇帝城：不肖子孙气晕朕",
+            "9002" to "皇帝城第二季：不肖子孙气晕朕",
+            "9003" to "皇帝城3D版第一季",
+        ))
+        assertEquals(listOf("9002"), repo.relatedSeries("9001", "皇帝城：不肖子孙气晕朕").map { it.id })
+        assertEquals(listOf("9001"), repo.relatedSeries("9002", "皇帝城第二季：不肖子孙气晕朕").map { it.id })
+        // 冒号型主名合并，但不能把「A：X」「A：Y」两个无关标题并进来
+        assertEquals("皇帝城", SearchSuggest.subtitleMain("皇帝城：不肖子孙气晕朕"))
+        assertNull(SearchSuggest.subtitleMain("皇帝城第二季：不肖子孙气晕朕"))
+        assertTrue(SearchSuggest.sameSeriesBase("皇帝城：不肖子孙气晕朕", "皇帝城第二季：不肖子孙气晕朕"))
+        assertTrue(!SearchSuggest.sameSeriesBase("皇帝城：甲", "皇帝城：乙"))
+    }
+
     @Test fun legacyTrailingSeasonNamingStillWorks() {
         val repo = repository(listOf(
             "1" to "持械入宋",

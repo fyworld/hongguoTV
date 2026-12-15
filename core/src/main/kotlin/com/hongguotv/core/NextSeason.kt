@@ -23,7 +23,7 @@ object NextSeason {
         val sameBase = candidates.filter { candidate ->
             candidate.id != current.id &&
                 numericId.matches(candidate.id) &&
-                baseKey(candidate.title) == base
+                SearchSuggest.sameSeriesBase(current.title, candidate.title)
         }
         val currentSeason = SearchSuggest.seasonIndex(current.title)
         if (currentSeason == null) {

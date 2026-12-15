@@ -280,6 +280,37 @@ internal object SearchSuggest {
         return normalized
     }
 
+    /**
+     * 「主名：副标题」形式的主名（2026-12-15：`皇帝城：不肖子孙气晕朕` → `皇帝城`）。
+     *
+     * 第 1 季常常没有季号、只带副标题，而第 2 季叫 `皇帝城第二季：不肖子孙气晕朕`
+     * （基名已是「皇帝城」）—— 两者 seriesBase 不一致，相关剧集/下一季都归不到一组。
+     * 仅当标题**没有**季号/卷名后缀（那些由 [seriesBase] 处理）且冒号前主名 ≥3 字时返回。
+     */
+    fun subtitleMain(title: String): String? {
+        val normalized = Normalizer.normalize(title.trim(), Normalizer.Form.NFKC)
+        if (seasonAnywhere.containsMatchIn(normalized)) return null
+        if (stripVolumeSuffix(normalized) != null) return null
+        val cut = normalized.indexOfFirst { it == ':' || it == '：' || it == '｜' || it == '|' }
+        if (cut < 3) return null
+        val head = normalized.substring(0, cut).trimEnd { it.isWhitespace() || isPunct(it) }
+        return head.takeIf { it.length >= 3 }
+    }
+
+    /**
+     * 同系列判等（相关剧集 / 下一季共用）：
+     *  - 去掉季号/卷名后的基名一致
+     *  - 或「主名：副标题」的主名与另一边的基名一致（`皇帝城：…` ↔ `皇帝城第二季：…`）
+     */
+    fun sameSeriesBase(a: String, b: String): Boolean {
+        val ka = searchText(seriesBase(a))
+        val kb = searchText(seriesBase(b))
+        if (ka.isNotBlank() && ka == kb) return true
+        val la = subtitleMain(a)?.let(::searchText)
+        val lb = subtitleMain(b)?.let(::searchText)
+        return (la != null && la.isNotBlank() && la == kb) || (lb != null && lb.isNotBlank() && lb == ka)
+    }
+
     /** 任意位置的季号（排序用）；篇名分卷没有季号 → null。 */
     fun seasonIndex(title: String): Int? =
         seasonAnywhere.find(Normalizer.normalize(title, Normalizer.Form.NFKC))
