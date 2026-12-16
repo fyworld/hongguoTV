@@ -47,7 +47,12 @@ internal object EpisodeDirectory {
             else -> root.optString("message").equals("SUCCESS", ignoreCase = true)
         }
         if (!success) throw IOException("完整分集接口暂不可用")
-        val rows = root.optJSONObject("data")?.optJSONArray("item_data_list") ?: JSONArray()
+        return fromData(root.optJSONObject("data"), expectedCount)
+    }
+
+    /** 从目录响应的 `data` 对象取 `item_data_list[].item_id`（详情页回退也用它）。 */
+    fun fromData(data: JSONObject?, expectedCount: Int): List<String> {
+        val rows = data?.optJSONArray("item_data_list") ?: JSONArray()
         val ids = (0 until rows.length()).map { rows.optJSONObject(it)?.str("item_id").orEmpty() }
         if (!valid(ids, expectedCount)) throw IOException("完整分集数据缺失或异常")
         return ids

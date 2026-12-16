@@ -328,14 +328,15 @@ class ContentRepositoryTest {
     }
 
     @Test fun detailFailsAfterRepeatedEmptyShellPages() {
-        var calls=0
+        var shellCalls=0
         val repo=repository { request ->
-            calls++
+            if(request.url.encodedPath=="/detail") shellCalls++
             "<html><body>请稍候</body></html>"
         }
+        // 2026-12-16：空壳页重试 3 次后回退 App 目录接口；目录也拿不到才是最终错误
         val error=assertThrows(IOException::class.java) { repo.detail("123") }
-        assertEquals("页面没有内容数据",error.message)
-        assertEquals("最多尝试 3 次",3,calls)
+        assertEquals("完整分集暂不可用，请稍后重试",error.message)
+        assertEquals("详情页最多尝试 3 次",3,shellCalls)
     }
 
     @Test fun detailRejectsDuplicateEpisodes() {
