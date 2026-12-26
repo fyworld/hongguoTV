@@ -241,7 +241,13 @@ internal class MultiVideoModelStreamSource(
                 }
                 // Success proves both the identity and this combination work; remember
                 // the shape (the app layer persists it) and reset the healing state.
-                PlaybackShapeMemory.success(shape)
+                // 2026-12-26（上游 tsukiyo-zero adc3d63）：两条完整档位形态都失败且兜底
+                // 成功的轮次计入「连续两次」→ 备用线路短暂冷却复用。
+                PlaybackShapeMemory.success(
+                    shape,
+                    missedBoth = !speculative && index >= PlaybackShape.fullLadder.size &&
+                        shapes.take(index).containsAll(PlaybackShape.fullLadder),
+                )
                 resetIdentityHealing()
                 return resolved
             } catch (error: IOException) {

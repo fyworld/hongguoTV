@@ -36,10 +36,14 @@ class MultiVideoModelRotationTest {
         "/reading/bookapi/video_tab/multi_video_model/v1")
 
     /**
-     * 矩阵首位形态的路径（0.1.40 d859244 起是单集 `video_model/v1/` + v5，走 reading 域）。
+     * 矩阵首位形态的路径（2026-12-26 起是 `preload/v1` + v5，上游 tsukiyo-zero 468ba94）。
      * 中途换身份后的「补一次首选形态」打的就是它，桩要放行这一条。
      */
     private fun Request.isPreferredShapePath() =
+        url.encodedPath.startsWith("/novel/player/multi_video_model/preload/v1")
+
+    /** 当前模型端点（`video_model/v1/` + v5）：lc 补打与 lf 确认走它。 */
+    private fun Request.isVideoModelPath() =
         url.encodedPath.startsWith("/novel/player/video_model/v1")
 
     /** POST 播放端点：旧 `multi_video_model` 系列与 11-25 的单集 `video_model` 端点。 */
@@ -214,7 +218,7 @@ class MultiVideoModelRotationTest {
                 when {
                     request.url.encodedPath == "/service/2/device_register/" ->
                         respond(request, """{"device_id":"333","install_id":"444"}""", setCookie = true)
-                    request.method == "POST" && request.isPreferredShapePath() &&
+                    request.method == "POST" && request.isVideoModelPath() &&
                         request.url.host == "api5-normal-lf.fqnovel.com" -> respond(request, tabModel())
                     else -> respond(request, "")
                 }
@@ -239,7 +243,7 @@ class MultiVideoModelRotationTest {
         val last = requests.last()
         assertEquals("api5-normal-lf.fqnovel.com", last.url.host)
         assertEquals("POST", last.method)
-        assertTrue(last.isPreferredShapePath())
+        assertTrue(last.isVideoModelPath())
     }
 
     @Test

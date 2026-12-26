@@ -13,6 +13,8 @@ import java.util.concurrent.TimeUnit
 class Ep46DiagTest {
     @org.junit.Test
     fun probe() {
+        // 2026-12-26 门控：依赖线上搜索接口，搜索被限流/空响应时必红，会掩盖真实回归。
+        org.junit.Assume.assumeTrue("诊断探针：需 PROBE_LIVE=1", System.getenv("PROBE_LIVE") == "1")
         val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
         val transport = AppApiTransport(http)
         val source = MultiVideoModelStreamSource(transport, http)

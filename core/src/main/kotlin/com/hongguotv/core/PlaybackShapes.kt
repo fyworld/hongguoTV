@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Adapted from tsukiyo-zero/hongguoTV kotlin-tv 41ba81c (PlaybackShapes.kt); GPL-3.0-only.
 // 2026-11-24 再对齐 tsukiyo-zero/hongguoTV eb960ff（新增官方 video_model/v1 端点）。
+// 2026-12-26 再对齐 tsukiyo-zero/hongguoTV 468ba94 + adc3d63（完整档位形态优先 / 备用线路短暂冷却复用）。
 // See kotlin-tv/NOTICE.md.
 package com.hongguotv.core
 
@@ -133,6 +134,17 @@ data class PlaybackShape(val path: PlaybackPath, val signer: PlaybackSigner) {
         /** 当前生效顺序（线上调用）。 */
         val all: List<PlaybackShape> get() = allFor(PlaybackConfigStore.current())
 
+        /**
+         * 能返回完整清晰度阶梯的形态：preload 与 video_tab 返回 360P–1080P 多档；
+         * 单集 `video_model/v1` 可能只返回一档 720P，仅作为兜底。
+         * 2026-12-26 对齐上游 tsukiyo-zero 468ba94。
+         */
+        val fullLadder: List<PlaybackShape> =
+            listOf(
+                PlaybackShape(PlaybackPath.POST_PRELOAD, PlaybackSigner.V5),
+                PlaybackShape(PlaybackPath.GET_VIDEO_TAB, PlaybackSigner.V5),
+            )
+
         fun parse(value: String?): PlaybackShape? = allFor(PlaybackConfig.defaults()).firstOrNull { it.label == value }
             ?: all.firstOrNull { it.label == value }
     }
@@ -141,7 +153,7 @@ data class PlaybackShape(val path: PlaybackPath, val signer: PlaybackSigner) {
 /**
  * 记住最近一次成功的形态：进程内生效，[onChange] 由 app 层接到偏好存储上。
  *
- * 顺序规则：优先上次成功的形态，其余按 [PlaybackShape.all] 兜底；
+ * 顺序规则：完整档位优先，历史偏好仅在同组内优先，短期冷却除外；
  * 首选形态连续失败两次即清空，避免平台长期关掉某条组合时每次都白试。
  */
 object PlaybackShapeMemory {
@@ -157,17 +169,41 @@ object PlaybackShapeMemory {
     fun restore(shape: PlaybackShape?) {
         preferred = shape
         failures.clear()
+        lastMiss = null
+        coolingSince = null
+    }
+
+    private const val WINDOW_NS = 30_000_000_000L
+    private var lastMiss: Long? = null
+    private var coolingSince: Long? = null
+
+    @Synchronized
+    fun order(now: Long = System.nanoTime()): List<PlaybackShape> {
+        val first = preferred
+        val cooling = coolingSince?.let { now - it < WINDOW_NS } == true
+        return buildList {
+            // 冷却只提前一条已验证的兜底；它失效时立即尝试完整档位。
+            if (first != null && (first in PlaybackShape.fullLadder || cooling)) add(first)
+            PlaybackShape.fullLadder.filterTo(this) { it !in this }
+            if (first != null && first !in this) add(first)
+            PlaybackShape.all.filterTo(this) { it !in this }
+        }
     }
 
     @Synchronized
-    fun order(): List<PlaybackShape> =
-        buildList {
-            preferred?.let { add(it) }
-            PlaybackShape.all.filterTo(this) { it != preferred }
+    fun success(shape: PlaybackShape, missedBoth: Boolean = false, now: Long = System.nanoTime()) {
+        if (shape in PlaybackShape.fullLadder) {
+            lastMiss = null
+            coolingSince = null
+        } else if (missedBoth) {
+            // 仅统计两条高清请求均失败且兜底成功的轮次；冷却命中不续期。
+            if (lastMiss?.let { now - it < WINDOW_NS } == true) {
+                coolingSince = now
+                lastMiss = null
+            } else {
+                lastMiss = now
+            }
         }
-
-    @Synchronized
-    fun success(shape: PlaybackShape) {
         failures.clear()
         if (preferred == shape) return
         preferred = shape
@@ -203,6 +239,8 @@ object PlaybackShapeMemory {
         val changed = preferred != null
         preferred = null
         failures.clear()
+        lastMiss = null
+        coolingSince = null
         if (changed) onChange?.invoke(null)
     }
 }
