@@ -255,7 +255,7 @@ internal object SearchSuggest {
         if (!title.endsWith("篇")) return null
         for (length in 2..4) {
             val cut = title.length - 1 - length
-            if (cut < 3) continue
+            if (cut < 2) continue
             val segment = title.substring(cut, title.length - 1)
             if (segment.all { it in '\u4e00'..'\u9fff' }) return title.substring(0, cut).trimEnd { it.isWhitespace() || isPunct(it) }
         }
@@ -274,7 +274,8 @@ internal object SearchSuggest {
         val normalized = Normalizer.normalize(title.trim(), Normalizer.Form.NFKC)
         seasonAnywhere.find(normalized)?.let { match ->
             val head = normalized.substring(0, match.range.first).trimEnd { it.isWhitespace() || isPunct(it) }
-            if (head.length >= 3) return head
+            // 2026-12-29：2 字剧名也要认（`墨战（第二季）` → `墨战`），旧阈值 ≥3 会把整个标题当基名
+            if (head.length >= 2) return head
         }
         stripVolumeSuffix(normalized)?.let { return it }
         return normalized

@@ -132,6 +132,22 @@ class RelatedSeriesTest {
         assertTrue(!SearchSuggest.sameSeriesBase("皇帝城：甲", "皇帝城：乙"))
     }
 
+    @Test fun bracketedSeasonWithTwoCharBaseStillGroups() {
+        // 2026-12-29 线上：「墨战」与「墨战（第二季）」不互为相关剧集。
+        // 2 字剧名 + 全角括号季号，旧阈值（剥完须 ≥3 字）把整个标题当基名。
+        assertEquals("墨战", SearchSuggest.seriesBase("墨战（第二季）"))
+        assertEquals("墨战", SearchSuggest.seriesBase("墨战(第二季)"))
+        assertEquals(2, SearchSuggest.seasonIndex("墨战（第二季）"))
+        assertTrue(SearchSuggest.sameSeriesBase("墨战", "墨战（第二季）"))
+        val repo = repository(listOf(
+            "9001" to "墨战",
+            "9002" to "墨战（第二季）",
+            "9003" to "墨战（第三季）",
+        ))
+        assertEquals(listOf("9002", "9003"), repo.relatedSeries("9001", "墨战").map { it.id })
+        assertEquals(listOf("9001", "9003"), repo.relatedSeries("9002", "墨战（第二季）").map { it.id })
+    }
+
     @Test fun legacyTrailingSeasonNamingStillWorks() {
         val repo = repository(listOf(
             "1" to "持械入宋",

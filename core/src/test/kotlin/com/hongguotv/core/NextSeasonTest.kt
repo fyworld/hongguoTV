@@ -33,6 +33,14 @@ class NextSeasonTest {
         assertEquals("9003", NextSeason.resolve(season2, listOf(season1, season3))?.id)
     }
 
+    @Test fun bracketedSeasonAdvancesTwoCharBase() {
+        // 墨战 → 墨战（第二季）
+        val season1 = series("9001", "墨战")
+        val season2 = series("9002", "墨战（第二季）")
+        assertEquals("9002", NextSeason.resolve(season1, listOf(season2))?.id)
+        assertEquals(null, NextSeason.resolve(season2, listOf(season1)))
+    }
+
     @Test fun lastSeasonHasNoNext() {
         assertNull(
             NextSeason.resolve(
