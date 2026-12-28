@@ -549,7 +549,9 @@ class ContentRepository(val http: OkHttpClient = OkHttpClient.Builder().connectT
             merged = SearchSuggest.mergeDramas(merged, SearchSuggest.mergeDramas(page.items, names))
             if (merged.count(::samePart) >= 2) break
         }
-        return merged.filter(::samePart).sortedBy { SearchSuggest.seasonIndex(it.title) ?: 0 }
+        return merged.filter(::samePart)
+            .distinctBy { SearchSuggest.searchText(it.title) }
+            .sortedBy { SearchSuggest.seasonIndex(it.title) ?: 0 }
     }
 
     // ---------- detail (website page) ----------

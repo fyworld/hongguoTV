@@ -148,6 +148,30 @@ class RelatedSeriesTest {
         assertEquals(listOf("9001", "9003"), repo.relatedSeries("9002", "墨战（第二季）").map { it.id })
     }
 
+    @Test fun numericSeasonNamingGroupsWithFirstSeason() {
+        // 2026-12-29 线上：一品布衣 / 一品布衣2：烽火篇 / 一品布衣3：朝堂篇 / …4：割据篇 / …5：入蜀篇
+        // 第 2 季起没有「第N季」，直接在剧名后接数字。
+        assertEquals("一品布衣", SearchSuggest.seriesBase("一品布衣2：烽火篇"))
+        assertEquals("一品布衣", SearchSuggest.seriesBase("一品布衣3：朝堂篇"))
+        assertEquals(2, SearchSuggest.seasonIndex("一品布衣2：烽火篇"))
+        assertEquals(5, SearchSuggest.seasonIndex("一品布衣5：入蜀篇"))
+        assertTrue(SearchSuggest.sameSeriesBase("一品布衣", "一品布衣2：烽火篇"))
+        // 带书名号的重复条目视为同一部（展示时去重）
+        assertTrue(SearchSuggest.sameSeriesBase("一品布衣2：烽火篇", "《一品布衣2：烽火篇》"))
+        // 片名里不是季号的数字不能被误认
+        assertNull(SearchSuggest.numericSeasonOf("长安12时辰"))
+        assertNull(SearchSuggest.numericSeasonOf("皇帝城3D版第一季"))
+        val repo = repository(listOf(
+            "9001" to "一品布衣",
+            "9002" to "一品布衣2：烽火篇",
+            "9003" to "一品布衣3：朝堂篇",
+            "9004" to "一品布衣4：割据篇",
+            "9005" to "一品布衣5：入蜀篇",
+        ))
+        assertEquals(listOf("9002", "9003", "9004", "9005"), repo.relatedSeries("9001", "一品布衣").map { it.id })
+        assertEquals(listOf("9001", "9003", "9004", "9005"), repo.relatedSeries("9002", "一品布衣2：烽火篇").map { it.id })
+    }
+
     @Test fun legacyTrailingSeasonNamingStillWorks() {
         val repo = repository(listOf(
             "1" to "持械入宋",

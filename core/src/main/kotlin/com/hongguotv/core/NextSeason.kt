@@ -24,6 +24,13 @@ object NextSeason {
             candidate.id != current.id &&
                 numericId.matches(candidate.id) &&
                 SearchSuggest.sameSeriesBase(current.title, candidate.title)
+        // 同一部剧可能有标点变体的重复条目（`一品布衣2：烽火篇` 与 `《一品布衣2：烽火篇》`，id 不同）：
+        // 这类「去标点后同名但原始标题不同」的合并成一个，否则同季多个候选令 singleOrNull 失败。
+        // 原始标题完全相同的多条仍保留（同名不同剧的歧义要拒绝，见 ambiguousCandidatesAreRejected）。
+        }.let { list ->
+            list.groupBy { SearchSuggest.searchText(it.title) }.values.flatMap { group ->
+                if (group.map { it.title.trim() }.distinct().size > 1) listOf(group.first()) else group
+            }
         }
         val currentSeason = SearchSuggest.seasonIndex(current.title)
         if (currentSeason == null) {

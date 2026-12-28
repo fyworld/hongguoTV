@@ -41,6 +41,16 @@ class NextSeasonTest {
         assertEquals(null, NextSeason.resolve(season2, listOf(season1)))
     }
 
+    @Test fun numericSeasonAdvancesFromFirstToSecond() {
+        // 一品布衣 → 一品布衣2：烽火篇；同季重复条目（带书名号）不能令 singleOrNull 失效
+        val s1 = series("9001", "一品布衣")
+        val s2 = series("9002", "一品布衣2：烽火篇")
+        val s2dup = series("9003", "《一品布衣2：烽火篇》")
+        val s3 = series("9004", "一品布衣3：朝堂篇")
+        assertEquals("9002", NextSeason.resolve(s1, listOf(s2, s2dup, s3))?.id)
+        assertEquals("9004", NextSeason.resolve(s2, listOf(s1, s2dup, s3))?.id)
+    }
+
     @Test fun lastSeasonHasNoNext() {
         assertNull(
             NextSeason.resolve(

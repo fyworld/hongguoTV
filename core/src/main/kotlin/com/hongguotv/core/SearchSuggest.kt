@@ -238,6 +238,25 @@ internal object SearchSuggest {
      */
     private val seasonAnywhere = Regex("第\\s*([0-9零〇一二两兩三四五六七八九十百]+)\\s*[季部]")
 
+    /**
+     * 阿拉伯数字季号（2026-12-29）：`一品布衣2：烽火篇` / `一品布衣3：朝堂篇` —— 第 2 季起
+     * 直接用数字接在剧名后，没有「第N季」。第 1 季 `一品布衣` 没有季号，按第 1 季处理。
+     *
+     * 严格要求数字后面是分隔符（冒号/空白/括号/结尾），避免把 `皇帝城3D版第一季`、`长安12时辰`
+     * 这类片名里的数字当季号。数字前主名需 ≥2 字。
+     */
+    private val numericSeason = Regex("^(.{2,20}?)\\s*([0-9]{1,2})\\s*(?:$|[\\s:·、]|[（(])")
+
+    fun numericSeasonOf(title: String): Pair<String, Int>? {
+        val normalized = Normalizer.normalize(title.trim(), Normalizer.Form.NFKC)
+        if (seasonAnywhere.containsMatchIn(normalized)) return null
+        val match = numericSeason.find(normalized) ?: return null
+        val head = match.groupValues[1].trimEnd { it.isWhitespace() || isPunct(it) }
+        val number = match.groupValues[2].toIntOrNull() ?: return null
+        if (head.length < 2 || number !in 1..99) return null
+        return head to number
+    }
+
     private fun isPunct(c: Char): Boolean {
         val type = Character.getType(c)
         return type == Character.DASH_PUNCTUATION.toInt() ||
@@ -277,6 +296,7 @@ internal object SearchSuggest {
             // 2026-12-29：2 字剧名也要认（`墨战（第二季）` → `墨战`），旧阈值 ≥3 会把整个标题当基名
             if (head.length >= 2) return head
         }
+        numericSeasonOf(normalized)?.let { return it.first }
         stripVolumeSuffix(normalized)?.let { return it }
         return normalized
     }
@@ -291,6 +311,7 @@ internal object SearchSuggest {
     fun subtitleMain(title: String): String? {
         val normalized = Normalizer.normalize(title.trim(), Normalizer.Form.NFKC)
         if (seasonAnywhere.containsMatchIn(normalized)) return null
+        if (numericSeasonOf(normalized) != null) return null
         if (stripVolumeSuffix(normalized) != null) return null
         val cut = normalized.indexOfFirst { it == ':' || it == '：' || it == '｜' || it == '|' }
         if (cut < 3) return null
@@ -314,8 +335,9 @@ internal object SearchSuggest {
 
     /** 任意位置的季号（排序用）；篇名分卷没有季号 → null。 */
     fun seasonIndex(title: String): Int? =
-        seasonAnywhere.find(Normalizer.normalize(title, Normalizer.Form.NFKC))
+        seasonAnywhere.find(Normalizer.normalize(title.trim(), Normalizer.Form.NFKC))
             ?.groupValues?.get(1)?.let(::parseChineseNumber)
+            ?: numericSeasonOf(title)?.second
 
     /** Merge two result lists by id, keeping the first occurrence's position (mirrors mergeHongguoSearchDramas). */
     fun mergeDramas(base: List<Series>, batch: List<Series>): List<Series> {
